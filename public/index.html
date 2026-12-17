@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transit Support</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#17202a}
+main{max-width:880px;margin:0 auto;padding:24px 16px 40px}
+.lines{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.lines button{width:100%;display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #c9d3dc;border-radius:10px;background:#fff;cursor:pointer;text-align:left}
+.chat{display:flex;flex-direction:column;gap:8px;margin:24px 0}
+.bubble{max-width:78%;padding:10px 14px;border-radius:14px;background:#fff}
+.bubble p{margin:0}.bubble small{color:#5b6b7a}
+.bubble.customer{align-self:flex-end;background:#14532d;color:#fff}
+.bubble.error{align-self:flex-start;background:#fdecea;color:#7a1f1f}
+.error{color:#7a1f1f}
+form{display:flex;gap:8px;align-items:end}label{position:absolute;left:-9999px}
+input{flex:1;padding:12px;border:1px solid #c9d3dc;border-radius:10px}
+form button{padding:12px 20px;border:0;border-radius:10px;background:#14532d;color:#fff;cursor:pointer}
+form button:disabled{opacity:.5;cursor:default}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="/app.js"></script>
+</body>
+</html>

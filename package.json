@@ -1,0 +1,26 @@
+{
+  "name": "transit-support-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Customer-facing transit support agent with deterministic retrieval over live TfL line status, a React chat UI and an evaluation harness.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "build:ui": "esbuild src/ui/main.tsx --bundle --minify --outfile=public/app.js --loader:.tsx=tsx --loader:.ts=ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "eval": "node src/eval.ts"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  },
+  "engines": { "node": ">=22" }
+}
