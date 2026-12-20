@@ -2,7 +2,7 @@
 
 A customer-facing support agent in TypeScript with a React chat UI. It
 answers line status questions from live Transport for London data, cites
-its source on every answer, clarifies when a question is ambiguous, and
+its source on every answer, answers network overview and multi-line questions, clarifies when a question is ambiguous, and
 hands over to a human instead of guessing when a question is outside what
 the live data can answer. The same live data is also exposed to MCP
 (Model Context Protocol) clients through a stdio server, described below.
@@ -18,6 +18,21 @@ the live data can answer. The same live data is also exposed to MCP
 - Unit test fixtures are tiny and test-only. No number below comes from them.
 - Evaluation cases are generated from the live knowledge base at run time,
   so the expected line always exists in the data retrieved for that run.
+- Attribution: Powered by TfL Open Data. Contains OS data © Crown
+  copyright and database rights 2016 and Geomni UK Map data © and
+  database rights [2019]. Not affiliated with or endorsed by Transport
+  for London. No TfL roundel or branding is used.
+
+## Business value
+
+For a transport operator or support team, the value is deflection with
+trust: routine line status questions are answered instantly from the live
+feed with a citation, ambiguous questions clarify with tappable options,
+and anything the feed cannot answer hands over to a human instead of
+guessing. The network board shows good service and disruption counts,
+worst lines first, so staff and customers see the same truth. Every
+answer, error and handover is measurable through the evaluation harness
+and structured request logs that never store question text.
 
 ## Architecture
 
@@ -26,8 +41,8 @@ the live data can answer. The same live data is also exposed to MCP
 | `src/tfl.ts` | Live fetch with timeout, retry with backoff, schema validation, worst-status selection |
 | `src/retrieval.ts` | Deterministic BM25-style retrieval with exact-name boost and one-typo tolerance |
 | `src/agent.ts` | Answer, clarify and handover policy, intent guard, grounded answer composer, optional LLM adapter |
-| `src/eval.ts` | Evaluation harness built from the live knowledge base |
-| `src/server.ts` | Node HTTP API, input validation, structured errors, serves the UI |
+| `src/eval.ts` | Evaluation harness built from the live knowledge base, per-kind breakdown |
+| `src/server.ts` | Node HTTP API, rate limiting, security headers, request ids, singleflight cache, serves the UI |
 | `src/mcp.ts` | MCP server over stdio, hand-rolled JSON-RPC, transit tools over the same live feed |
 | `src/ui/App.tsx` | React composition root wiring state, API client and components |
 | `src/ui/api.ts` | Typed API client with runtime response validation and named errors |
@@ -130,6 +145,7 @@ npm run build:ui
 npm start
 # open http://127.0.0.1:8000
 npm test
+npm run check
 MCP_LIVE_SMOKE=1 npm test
 npm run mcp
 npm run eval
@@ -146,11 +162,29 @@ citation 100%, handover accuracy 100%, answer latency p50 0 ms and
 max 4 ms excluding the live fetch, zero failures. The typed UI upgrade
 split the React app into a validated API client, typed components and a
 pure state reducer; the suite passes 26 tests with 1 skipped opt-in live
-smoke, typecheck and UI build pass, and a live server smoke returned
+smoke, typecheck and UI build pass, line coverage 91.58% across the
+files the test runner instruments, and a live server smoke returned
 health, 19 lines and a cited Victoria line answer, all retrieved
 2026-12-20T13:02:34Z. Server errors now carry stable codes alongside
 the plain message, wrong methods return 405, and over-long questions
 return 422 before any upstream fetch.
+
+## Verified results, 20 Dec 2026 evening upgrade
+
+Live evaluation run at 2026-12-20T22:26:01Z against 19 live lines:
+65 cases, 59 answerable, retrieval top-1 100%, grounded answers with
+citation 100%, and every per-kind bucket at 100% (direct 19, delay
+wording 19, typo 18, overview 2, multi-line 1, out-of-scope 5,
+too-short 1), zero failures, answer latency p50 0 ms and max 20 ms
+excluding the live fetch. Handover is reported split, not as one
+blended number: correct handover 5 of 5 out-of-scope cases (100%),
+missed handover 0 of 5, and unnecessary handover 0 of 59 answerable
+cases (0%). Clarify cases are excluded from both handover rates.
+Cases are generated from the live feed, so this is not a
+human-labelled held-out set and the split must be read with that
+limit. The suite passes 33 tests with 1 skipped opt-in live smoke.
+Typecheck and UI build pass. Operations guidance lives in
+`docs/OPERATIONS.md`.
 
 ## Error handling
 
@@ -160,11 +194,14 @@ return 422 before any upstream fetch.
 | Upstream fetch | Other HTTP error | Fail immediately, API returns 502, no fallback data |
 | Upstream payload | Schema drift, missing status | Named error identifying the line, run stops |
 | Retrieval | No matching line | Handover reply, no citation invented |
-| Retrieval | Two lines named | Clarifying question naming both |
+| Retrieval | Two or three lines named | Each line answered grounded, in question order, one citation per line |
+| Agent | Network overview, no line named | Disrupted count and worst-first list from the live feed, cited |
 | Agent | Out-of-scope intent such as refunds or stations | Handover, even if a word matches a line name |
 | Agent | Empty, non-string or over 500 characters | Clarify reply, no retrieval attempted |
 | LLM adapter | Error, timeout or ungrounded rewrite | Deterministic grounded answer used instead |
 | API | Malformed JSON, empty question, oversized body | 400, 422 and 413 with structured error JSON |
+| API | Wrong content type, chat rate limit exceeded | 415 and 429 with stable codes and Retry-After |
+| API | Concurrent callers during a cache refresh | Singleflight: one upstream fetch shared, failure never cached |
 | API | Unknown route, UI not built | 404 and 503 with a plain message |
 | React UI | Lines fetch fails | Error banner, chat still usable |
 | React UI | Chat request fails | Error bubble with retry guidance, input preserved for resend |
@@ -181,8 +218,13 @@ Findings from live probing on 17 Dec 2026, each fixed and covered by a test:
 
 - Multi-line questions: "Victoria or Northern line?" first answered for
   Victoria only, because the BM25 margin between two named lines exceeded
-  the clarify threshold. The policy now clarifies whenever two lines are
-  named, regardless of margin.
+  the clarify threshold. The policy first clarified, and now answers each
+  named line grounded in question order with one citation per line.
+- Network overview: "Any delays today?" named no line, so retrieval found
+  nothing and the agent handed over on the most common support question.
+  An overview intent now answers from the whole live feed, disrupted
+  lines worst first, and partial names such as Hammersmith or Waterloo
+  and the Lizzy alias resolve to their line.
 - Station-name false match: "Is Waterloo station open?" retrieved the
   Waterloo and City line at low confidence and answered about the line,
   not the station. An intent guard now hands over station, ticket, fare,

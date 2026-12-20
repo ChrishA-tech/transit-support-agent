@@ -75,9 +75,10 @@ test("agent answers grounded with citation, hands over out of scope, clarifies w
   assert.equal((await answerQuestion("x".repeat(501), kb)).action, "clarify");
 });
 
-test("agent clarifies when two lines are named instead of guessing", async () => {
+test("agent answers both lines when two lines are named", async () => {
   const reply = await answerQuestion("Victoria or Bakerloo, which is better?", kb);
-  assert.equal(reply.action, "clarify");
+  assert.equal(reply.action, "answer");
+  assert.equal(reply.citations.length, 2);
 });
 
 test("llm rewrite is accepted only when grounded facts survive", async () => {

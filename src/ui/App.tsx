@@ -43,7 +43,7 @@ export default function App() {
     void loadLines();
   }, [loadLines]);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [chat.messages]);
+  useEffect(() => { if (chat.messages.length > 1) endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages]);
 
   const send = useCallback(
     async (question: string) => {
@@ -65,10 +65,17 @@ export default function App() {
 
   return (
     <main>
-      <header>
+      <header className="hero">
+        <p className="eyebrow">Live TfL data - cited answers - human handover</p>
         <h1>Transit Support</h1>
-        <p>Live line status, answered with sources. If I cannot ground an answer, I hand over to a human.</p>
+        <p className="lede">Live line status, answered with sources. If I cannot ground an answer in the live feed, I hand over to a human instead of guessing.</p>
+        <ul className="trust">
+          <li>No invented statuses</li>
+          <li>Source and time on every answer</li>
+          <li>Disruptions shown worst first</li>
+        </ul>
       </header>
+      <div className="layout">
       <LineBoard
         lines={lines}
         loading={linesLoading}
@@ -78,7 +85,9 @@ export default function App() {
         onAsk={(question) => void send(question)}
         onRetry={() => void loadLines()}
       />
-      <ChatThread messages={chat.messages} busy={chat.busy} />
+      <section className="panel chat-panel" aria-label="Ask about a line">
+      <div className="panel-head"><h2>Ask about a line</h2></div>
+      <ChatThread messages={chat.messages} busy={chat.busy} onAsk={(q) => void send(q)} />
       <div ref={endRef} />
       <ChatForm
         input={chat.input}
@@ -86,6 +95,12 @@ export default function App() {
         onInputChange={(value) => dispatch({ type: "input-changed", value })}
         onSubmit={() => void send(chat.input)}
       />
+      </section>
+      </div>
+      <footer>
+        <p>Line status only. For fares, refunds, stations and journey planning, a human agent can help.</p>
+        <p>Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019]. Not affiliated with or endorsed by Transport for London.</p>
+      </footer>
     </main>
   );
 }

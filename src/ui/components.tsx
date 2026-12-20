@@ -1,11 +1,8 @@
 // Typed presentational components for the transit support UI.
-//
-// Each component takes explicit props and holds no fetch or state logic,
-// so rendering stays a pure function of the data App passes in.
 
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { LineSummary } from "./api.ts";
-import type { ChatMessage } from "./state.ts";
+import { filterLines, formatRetrievedAt, severityTone, summariseLines, type ChatMessage } from "./state.ts";
 
 export interface LineBoardProps {
   lines: LineSummary[];
@@ -18,64 +15,82 @@ export interface LineBoardProps {
 }
 
 export function LineBoard({ lines, loading, error, sourceUrl, retrievedAt, onAsk, onRetry }: LineBoardProps) {
+  const [query, setQuery] = useState("");
+  const summary = summariseLines(lines);
+  const visible = filterLines(lines, query);
   return (
-    <section aria-label="Live line status">
+    <section aria-label="Live line status" className="panel board">
+      <div className="panel-head">
+        <h2>Live network</h2>
+        {retrievedAt !== "" && <span className="updated">Updated {formatRetrievedAt(retrievedAt)}</span>}
+      </div>
+      {lines.length > 0 && (
+        <div className="kpis" role="status">
+          <div><strong>{summary.total}</strong><span>lines tracked</span></div>
+          <div><strong>{summary.good}</strong><span>good service</span></div>
+          <div className={summary.disrupted > 0 ? "kpi-alert" : ""}><strong>{summary.disrupted}</strong><span>disrupted</span></div>
+        </div>
+      )}
+      <label className="search-label" htmlFor="line-search">Filter lines</label>
+      <input
+        id="line-search"
+        className="search"
+        value={query}
+        placeholder="Search line, mode or status"
+        onChange={(event) => setQuery(event.target.value)}
+      />
       {error !== "" && (
         <p role="alert" className="error">
           {error}{" "}
-          <button type="button" onClick={onRetry}>
-            Retry
-          </button>
+          <button type="button" onClick={onRetry}>Retry</button>
         </p>
       )}
-      {error === "" && loading && <p>Loading live line status...</p>}
-      {error === "" && !loading && lines.length === 0 && <p>No live lines were returned.</p>}
+      {error === "" && loading && <p className="muted">Loading live line status...</p>}
+      {error === "" && !loading && lines.length === 0 && <p className="muted">No live lines were returned.</p>}
+      {lines.length > 0 && visible.length === 0 && <p className="muted">No lines match that filter.</p>}
       <ul className="lines">
-        {lines.map((line) => (
+        {visible.map((line) => (
           <li key={line.id}>
             <button type="button" onClick={() => onAsk(`Is the ${line.name} line running well?`)}>
-              <span>{line.name}</span>
-              <strong data-severity={line.severity}>{line.status}</strong>
+              <span className="line-name">{line.name}<small>{line.mode}</small></span>
+              <span className={`pill pill-${severityTone(line)}`}>{line.status}</span>
             </button>
           </li>
         ))}
       </ul>
-      {retrievedAt !== "" && (
-        <p>
-          <small>
-            Source: {sourceUrl} - retrieved {retrievedAt}
-          </small>
+      {sourceUrl !== "" && (
+        <p className="source">
+          Source: <a href={sourceUrl} target="_blank" rel="noreferrer">TfL live line status</a>
+          {retrievedAt !== "" ? ` - retrieved ${formatRetrievedAt(retrievedAt)}` : ""}
         </p>
       )}
     </section>
   );
 }
 
-export interface MessageBubbleProps {
-  message: ChatMessage;
-}
-
-export function MessageBubble({ message }: MessageBubbleProps) {
+export function MessageBubble({ message, onAsk }: { message: ChatMessage; onAsk?: (q: string) => void }) {
   return (
     <div className={`bubble ${message.role}`}>
       <p>{message.text}</p>
       {message.meta !== undefined && <small>{message.meta}</small>}
+      {message.suggestions && message.suggestions.length > 0 && onAsk && (
+        <div className="suggestions">
+          {message.suggestions.map((suggestion) => (
+            <button key={suggestion} type="button" onClick={() => onAsk(suggestion)}>{suggestion}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-export interface ChatThreadProps {
-  messages: ChatMessage[];
-  busy: boolean;
-}
-
-export function ChatThread({ messages, busy }: ChatThreadProps) {
+export function ChatThread({ messages, busy, onAsk }: { messages: ChatMessage[]; busy: boolean; onAsk?: (q: string) => void }) {
   return (
-    <section aria-label="Chat" className="chat" aria-live="polite">
+    <section aria-label="Chat" className="chat" aria-live="polite" aria-busy={busy}>
       {messages.map((message) => (
-        <MessageBubble key={message.id} message={message} />
+        <MessageBubble key={message.id} message={message} onAsk={onAsk} />
       ))}
-      {busy && <p className="bubble agent">Checking live status...</p>}
+      {busy && <p className="bubble agent typing">Checking live status...</p>}
     </section>
   );
 }
@@ -99,12 +114,12 @@ export function ChatForm({ input, canSend, onInputChange, onSubmit }: ChatFormPr
         id="question"
         value={input}
         maxLength={500}
+        autoComplete="off"
         placeholder="Any delays on the Victoria line?"
         onChange={(event) => onInputChange(event.target.value)}
       />
-      <button type="submit" disabled={!canSend}>
-        Send
-      </button>
+      <button type="submit" disabled={!canSend}>Send</button>
+      <span className="char-count" aria-hidden="true">{input.length}/500</span>
     </form>
   );
 }

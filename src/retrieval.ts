@@ -39,8 +39,10 @@ export interface ScoredDoc {
 
 // Deterministic BM25-style retrieval over the live line documents, with a
 // strong exact-name boost because customers usually name the line they mean.
+const ALIASES: Record<string, string> = { lizzy: "elizabeth" };
+
 export function retrieve(query: string, docs: LineDoc[], limit = 3): ScoredDoc[] {
-  const terms = tokenise(query);
+  const terms = tokenise(query).map((t) => ALIASES[t] ?? t);
   const docTerms = docs.map((doc) => tokenise(doc.text));
   const avgLength = docTerms.reduce((sum, t) => sum + t.length, 0) / Math.max(docs.length, 1);
   const scored = docs.map((doc, index) => {
@@ -58,9 +60,18 @@ export function retrieve(query: string, docs: LineDoc[], limit = 3): ScoredDoc[]
     const fuzzyName =
       !exactName &&
       nameTokens.some((t) => t.length >= 5 && terms.some((q) => editDistance(q, t) === 1));
+    // Partial name, for example "Hammersmith" or "Waterloo": one distinctive
+    // name token that no other line shares still names this line.
+    const partialName =
+      !exactName && !fuzzyName &&
+      nameTokens.some(
+        (t) => t.length >= 4 && terms.includes(t) &&
+          docs.filter((d) => tokenise(d.name).includes(t)).length === 1,
+      );
     if (exactName) score += 10;
     else if (fuzzyName) score += 6;
-    return { doc, score: Number(score.toFixed(4)), nameMatch: exactName || fuzzyName };
+    else if (partialName) score += 8;
+    return { doc, score: Number(score.toFixed(4)), nameMatch: exactName || fuzzyName || partialName };
   });
   return scored
     .filter((entry) => entry.score > 0)

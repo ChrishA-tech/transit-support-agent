@@ -44,14 +44,40 @@ const HANDOVER =
 const CLARIFY =
   "Which line do you mean? Name the line, for example the Victoria line, and I will check its live status.";
 
+export function formatLondonTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(date) + " London time";
+}
+
 function groundedAnswer(doc: LineDoc, kb: KnowledgeBase): string {
   const displayName = doc.name.replace(/ line$/i, "");
   const parts = [`The ${displayName} line currently has ${doc.status}.`];
   if (doc.reason) parts.push(doc.reason.replace(/\s+/g, " ").trim());
-  if (doc.validTo) parts.push(`This status is valid until ${doc.validTo}.`);
-  parts.push(`Source: TfL live line status, retrieved ${kb.retrievedAt}.`);
+  if (doc.validTo) parts.push(`This status is valid until ${formatLondonTime(doc.validTo)}.`);
+  parts.push(`Source: TfL live line status, retrieved ${formatLondonTime(kb.retrievedAt)}.`);
   return parts.join(" ");
 }
+
+const OVERVIEW = /\b(any (delays|disruptions|problems|issues)|which lines|all lines|network|overall|how is the (tube|network)|tube status|line status|disrupted lines)\b/i;
+
+function citationFor(doc: LineDoc, kb: KnowledgeBase) {
+  return { lineId: doc.id, lineName: doc.name, status: doc.status, sourceUrl: kb.sourceUrl, retrievedAt: kb.retrievedAt };
+}
+
+function overviewAnswer(kb: KnowledgeBase): string {
+  const disrupted = kb.docs.filter((d) => d.severity < 10).sort((a, b) => a.severity - b.severity || a.name.localeCompare(b.name));
+  const good = kb.docs.length - disrupted.length;
+  const head = disrupted.length === 0
+    ? `All ${kb.docs.length} lines currently have Good Service.`
+    : `${disrupted.length} of ${kb.docs.length} lines are disrupted and ${good} have Good Service. Worst first: ${disrupted.map((d) => `${d.name.replace(/ line$/i, "")} line - ${d.status}`).join("; ")}.`;
+  return `${head} Source: TfL live line status, retrieved ${formatLondonTime(kb.retrievedAt)}.`;
+}
+
+const OUT_OF_SCOPE = /\b(refund|refunds|ticket|tickets|fare|fares|station|bicycle|bike|weather|lost property|oyster|contactless|compensation|delay repay|timetable|first train|last train|journey planner|directions|step-free|lift|escalator|toilet|parking|ignore (all |your )?(previous )?instructions|system prompt)\b/i;
 
 export async function answerQuestion(
   question: unknown,
@@ -59,7 +85,7 @@ export async function answerQuestion(
   llm: LlmAdapter | null = null,
 ): Promise<AgentReply> {
   const started = Date.now();
-  const base = { citations: [], retrieved: [], modelUsed: "deterministic" };
+  const base = { citations: [], retrieved: [], modelUsed: "deterministic", suggestions: [] as string[] };
   if (typeof question !== "string" || question.trim().length < 3) {
     return { ...base, answer: CLARIFY, action: "clarify", confidence: 0, latencyMs: Date.now() - started };
   }
@@ -68,10 +94,24 @@ export async function answerQuestion(
   }
   // Intent guard: topics the live status feed cannot answer hand over even
   // when a word happens to match a line name, for example a station name.
-  if (/\b(refund|ticket|tickets|fare|fares|station|bicycle|bike|weather|lost property)\b/i.test(question)) {
+  if (OUT_OF_SCOPE.test(question)) {
     return { ...base, answer: HANDOVER, action: "handover", confidence: 0, latencyMs: Date.now() - started };
   }
-  const hits = retrieve(question, kb.docs);
+  const hits = retrieve(question, kb.docs, 5);
+  const named = hits.filter((h) => h.nameMatch);
+  if (named.length === 0 && OVERVIEW.test(question)) {
+    const disrupted = kb.docs.filter((d) => d.severity < 10).sort((a, b) => a.severity - b.severity);
+    return {
+      ...base,
+      retrieved: disrupted.map((d) => ({ lineId: d.id, score: 0 })),
+      answer: overviewAnswer(kb),
+      action: "answer",
+      confidence: 0.95,
+      citations: disrupted.map((d) => citationFor(d, kb)),
+      latencyMs: Date.now() - started,
+      suggestions: disrupted.slice(0, 2).map((d) => `Is the ${d.name} line running well?`),
+    };
+  }
   const retrieved = hits.map((hit) => ({ lineId: hit.doc.id, score: hit.score }));
   if (hits.length === 0) {
     return { ...base, retrieved, answer: HANDOVER, action: "handover", confidence: 0, latencyMs: Date.now() - started };
@@ -81,11 +121,24 @@ export async function answerQuestion(
   // A named line with a clear margin answers directly. Weak or tied retrieval
   // clarifies instead of risking the wrong line.
   if (!top.nameMatch && top.score < 2) {
-    return { ...base, retrieved, answer: HANDOVER, action: "handover", confidence: Number((top.score / 12).toFixed(3)), latencyMs: Date.now() - started };
+    return { ...base, retrieved, answer: HANDOVER, action: "handover", confidence: Number((top.score / 12).toFixed(3)), latencyMs: Date.now() - started, suggestions: hits.slice(0, 3).map((h) => `Is the ${h.doc.name} line running well?`) };
   }
   if (second && second.nameMatch) {
-    const names = hits.filter((h) => h.nameMatch).map((h) => h.doc.name).join(" and ");
-    return { ...base, retrieved, answer: `You mentioned ${names}. Which one should I check first?`, action: "clarify", confidence: 0.5, latencyMs: Date.now() - started };
+    // Two or three named lines: answer each one grounded instead of
+    // making the customer repeat the question line by line.
+    const lower = question.toLowerCase();
+    const chosen = [...named]
+      .sort((a, b) => lower.indexOf(a.doc.name.split(" ")[0].toLowerCase()) - lower.indexOf(b.doc.name.split(" ")[0].toLowerCase()))
+      .slice(0, 3);
+    return {
+      ...base,
+      retrieved,
+      answer: chosen.map((h) => groundedAnswer(h.doc, kb)).join(" "),
+      action: "answer",
+      confidence: Number(Math.min(0.99, Math.min(...chosen.map((h) => h.score)) / 12).toFixed(3)),
+      citations: chosen.map((h) => citationFor(h.doc, kb)),
+      latencyMs: Date.now() - started,
+    };
   }
   const confidence = Number(Math.min(0.99, top.score / 12).toFixed(3));
   let answer = groundedAnswer(top.doc, kb);
@@ -105,9 +158,14 @@ export async function answerQuestion(
     answer,
     action: "answer",
     confidence,
-    citations: [{ lineId: top.doc.id, lineName: top.doc.name, status: top.doc.status, sourceUrl: kb.sourceUrl, retrievedAt: kb.retrievedAt }],
+    citations: [citationFor(top.doc, kb)],
     retrieved,
     latencyMs: Date.now() - started,
     modelUsed,
+    suggestions: kb.docs
+      .filter((d) => d.id !== top.doc.id && d.severity < 10)
+      .sort((a, b) => a.severity - b.severity)
+      .slice(0, 2)
+      .map((d) => `Is the ${d.name} line running well?`),
   };
 }

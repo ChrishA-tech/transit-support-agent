@@ -32,4 +32,5 @@ export interface AgentReply {
   retrieved: { lineId: string; score: number }[];
   latencyMs: number;
   modelUsed: string;
+  suggestions: string[];
 }

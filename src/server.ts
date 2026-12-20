@@ -2,30 +2,64 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { answerQuestion, llmAdapterFromEnv } from "./agent.ts";
+import { randomUUID } from "node:crypto";
+import { answerQuestion, llmAdapterFromEnv, type LlmAdapter } from "./agent.ts";
 import { fetchKnowledgeBase } from "./tfl.ts";
 import type { KnowledgeBase } from "./types.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_MS = 60_000;
 let cache: { kb: KnowledgeBase; at: number } | null = null;
+let pending: Promise<KnowledgeBase> | null = null;
 
-export async function getKnowledgeBase(now = Date.now()): Promise<KnowledgeBase> {
+// Singleflight cache: concurrent callers share one upstream fetch instead of
+// stampeding TfL, and a failed fetch is never cached as if it were data.
+export async function getKnowledgeBase(
+  now = Date.now(),
+  fetchFn: () => Promise<KnowledgeBase> = fetchKnowledgeBase,
+): Promise<KnowledgeBase> {
   if (cache && now - cache.at < CACHE_MS) return cache.kb;
-  const kb = await fetchKnowledgeBase();
-  cache = { kb, at: now };
-  return kb;
+  if (pending) return pending;
+  pending = fetchFn()
+    .then((kb) => {
+      cache = { kb, at: now };
+      return kb;
+    })
+    .finally(() => {
+      pending = null;
+    });
+  return pending;
 }
 
-// Every error body carries a plain message for people and a stable code
-// for clients, so the UI can branch on the code without parsing prose.
-function sendError(res: ServerResponse, status: number, code: string, error: string): void {
-  sendJson(res, status, { error, code });
+export interface AppOptions {
+  getKb?: () => Promise<KnowledgeBase>;
+  llm?: LlmAdapter | null;
+  rateLimitMax?: number;
+  rateLimitWindowMs?: number;
+  now?: () => number;
+  log?: (entry: Record<string, unknown>) => void;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "content-type": "application/json" });
+const SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+function sendJson(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {
+  res.writeHead(status, {
+    "content-type": "application/json",
+    "cache-control": "no-store",
+    ...SECURITY_HEADERS,
+    ...extra,
+  });
   res.end(JSON.stringify(body));
+}
+
+function sendError(res: ServerResponse, status: number, code: string, error: string, extra: Record<string, string> = {}): void {
+  sendJson(res, status, { error, code }, extra);
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -39,22 +73,63 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
-export function createApp() {
+export function createApp(options: AppOptions = {}) {
+  const getKb = options.getKb ?? (() => getKnowledgeBase());
+  const llm = options.llm === undefined ? llmAdapterFromEnv() : options.llm;
+  const rateMax = options.rateLimitMax ?? 60;
+  const rateWindow = options.rateLimitWindowMs ?? 60_000;
+  const now = options.now ?? Date.now;
+  const log = options.log ?? (() => {});
+  const hits = new Map<string, number[]>();
+
+  function rateLimited(key: string): number | null {
+    const at = now();
+    const recent = (hits.get(key) ?? []).filter((t) => at - t < rateWindow);
+    if (recent.length >= rateMax) {
+      hits.set(key, recent);
+      return Math.max(1, Math.ceil((rateWindow - (at - recent[0])) / 1000));
+    }
+    recent.push(at);
+    hits.set(key, recent);
+    if (hits.size > 10_000) hits.clear();
+    return null;
+  }
+
   return createServer(async (req, res) => {
+    const started = now();
+    const requestId = randomUUID();
+    res.setHeader("x-request-id", requestId);
+    res.on("finish", () => {
+      log({ requestId, method: req.method, path: req.url?.split("?")[0], status: res.statusCode, ms: now() - started });
+    });
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
       if (req.method === "GET" && url.pathname === "/health") {
-        return sendJson(res, 200, { status: "ok" });
+        return sendJson(res, 200, { status: "ok", service: "transit-support-agent" });
       }
       if (req.method === "GET" && url.pathname === "/api/lines") {
-        const kb = await getKnowledgeBase();
+        const kb = await getKb();
+        const disrupted = kb.docs.filter((d) => d.severity < 10).length;
         return sendJson(res, 200, {
           sourceUrl: kb.sourceUrl,
           retrievedAt: kb.retrievedAt,
-          lines: kb.docs.map(({ id, name, mode, status, severity }) => ({ id, name, mode, status, severity })),
+          summary: { total: kb.docs.length, goodService: kb.docs.length - disrupted, disrupted },
+          lines: kb.docs.map(({ id, name, mode, status, severity, reason, validTo }) => ({
+            id, name, mode, status, severity, reason, validTo,
+          })),
         });
       }
       if (req.method === "POST" && url.pathname === "/api/chat") {
+        const retryAfter = rateLimited(req.socket.remoteAddress ?? "unknown");
+        if (retryAfter !== null) {
+          return sendError(res, 429, "rate_limited", "Too many questions. Please wait and try again.", {
+            "retry-after": String(retryAfter),
+          });
+        }
+        const contentType = req.headers["content-type"];
+        if (contentType && !contentType.toLowerCase().includes("application/json")) {
+          return sendError(res, 415, "unsupported_media_type", "Content-Type must be application/json");
+        }
         let body: unknown;
         try {
           body = await readBody(req);
@@ -74,14 +149,18 @@ export function createApp() {
         if (question.trim().length > 500) {
           return sendError(res, 422, "question_too_long", "Field question must be 500 characters or fewer");
         }
-        const kb = await getKnowledgeBase();
-        return sendJson(res, 200, await answerQuestion(question, kb, llmAdapterFromEnv()));
+        const kb = await getKb();
+        return sendJson(res, 200, await answerQuestion(question, kb, llm));
       }
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/app.js")) {
         const file = url.pathname === "/" ? "public/index.html" : "public/app.js";
         try {
           const content = await readFile(join(root, file));
-          res.writeHead(200, { "content-type": url.pathname === "/" ? "text/html" : "text/javascript" });
+          res.writeHead(200, {
+            "content-type": url.pathname === "/" ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8",
+            "cache-control": "no-cache",
+            ...SECURITY_HEADERS,
+          });
           return res.end(content);
         } catch {
           return sendError(res, 503, "ui_not_built", "UI not built. Run npm run build:ui first.");
@@ -92,8 +171,7 @@ export function createApp() {
       }
       return sendError(res, 404, "not_found", "Not found");
     } catch (error) {
-      // Upstream failure is a 502 with a plain message, never a guessed status.
-      const message = error instanceof Error ? error.message : "Unexpected error";
+      const message = error instanceof Error ? error.message.slice(0, 300) : "Unexpected error";
       return sendError(res, 502, "upstream_unavailable", message);
     }
   });
@@ -101,5 +179,13 @@ export function createApp() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 8000);
-  createApp().listen(port, () => console.log(`transit-support-agent listening on ${port}`));
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error("PORT must be an integer between 1 and 65535");
+    process.exit(2);
+  }
+  const server = createApp({ log: (entry) => console.info(JSON.stringify(entry)) });
+  server.listen(port, () => console.log(`transit-support-agent listening on ${port}`));
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.on(signal, () => server.close(() => process.exit(0)));
+  }
 }

@@ -22,7 +22,7 @@ test("health, unknown route and invalid chat input return structured errors", as
     assert.equal(wrongMethod.status, 405);
     assert.equal((await wrongMethod.json()).code, "method_not_allowed");
 
-    const malformed = await fetch(`${base}/api/chat`, { method: "POST", body: "{not json" });
+    const malformed = await fetch(`${base}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
     assert.equal(malformed.status, 400);
 
     const empty = await fetch(`${base}/api/chat`, {

@@ -11,6 +11,8 @@ export interface LineSummary {
   mode: string;
   status: string;
   severity: number;
+  reason?: string;
+  validTo?: string | null;
 }
 
 export interface LinesResponse {
@@ -27,6 +29,7 @@ export interface ChatResponse {
   confidence: number;
   latencyMs: number;
   modelUsed: string;
+  suggestions: string[];
 }
 
 export type ApiErrorCode =
@@ -62,7 +65,7 @@ function isFiniteNumber(value: unknown): value is number {
 
 export function parseLineSummary(value: unknown): LineSummary {
   if (!isRecord(value)) throw new ApiError("invalid-shape", "Line entry is not an object");
-  const { id, name, mode, status, severity } = value;
+  const { id, name, mode, status, severity, reason, validTo } = value;
   if (
     typeof id !== "string" || id === "" ||
     typeof name !== "string" || name === "" ||
@@ -72,7 +75,7 @@ export function parseLineSummary(value: unknown): LineSummary {
   ) {
     throw new ApiError("invalid-shape", "Line entry is missing required fields");
   }
-  return { id, name, mode, status, severity };
+  return { id, name, mode, status, severity, reason: typeof reason === "string" ? reason : "", validTo: typeof validTo === "string" ? validTo : null };
 }
 
 export function parseLinesResponse(value: unknown): LinesResponse {
@@ -86,7 +89,7 @@ export function parseLinesResponse(value: unknown): LinesResponse {
 
 export function parseChatResponse(value: unknown): ChatResponse {
   if (!isRecord(value)) throw new ApiError("invalid-shape", "Chat response is not an object");
-  const { answer, action, confidence, latencyMs, modelUsed } = value;
+  const { answer, action, confidence, latencyMs, modelUsed, suggestions } = value;
   if (
     typeof answer !== "string" || answer === "" ||
     (action !== "answer" && action !== "handover" && action !== "clarify") ||
@@ -96,7 +99,10 @@ export function parseChatResponse(value: unknown): ChatResponse {
   ) {
     throw new ApiError("invalid-shape", "Chat response is missing required fields");
   }
-  return { answer, action, confidence, latencyMs, modelUsed };
+  if (suggestions !== undefined && (!Array.isArray(suggestions) || suggestions.some((x) => typeof x !== "string"))) {
+    throw new ApiError("invalid-shape", "Chat suggestions must be strings");
+  }
+  return { answer, action, confidence, latencyMs, modelUsed, suggestions: (suggestions as string[] | undefined) ?? [] };
 }
 
 async function requestJson(

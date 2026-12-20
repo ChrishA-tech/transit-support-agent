@@ -115,7 +115,7 @@ test("chat reducer covers send, success, failure and double-send guard", () => {
 
   state = chatReducer(state, {
     type: "send-succeeded",
-    reply: { answer: "Good Service", action: "answer", confidence: 0.9, latencyMs: 2, modelUsed: "deterministic" },
+    reply: { answer: "Good Service", action: "answer", confidence: 0.9, latencyMs: 2, modelUsed: "deterministic", suggestions: [] },
   });
   assert.equal(state.busy, false);
   assert.equal(state.messages.at(-1)?.role, "agent");
