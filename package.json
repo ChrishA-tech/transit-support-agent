@@ -6,6 +6,7 @@
   "description": "Customer-facing transit support agent with deterministic retrieval over live TfL line status, a React chat UI and an evaluation harness.",
   "scripts": {
     "start": "node src/server.ts",
+    "mcp": "node src/mcp.ts",
     "build:ui": "esbuild src/ui/main.tsx --bundle --minify --outfile=public/app.js --loader:.tsx=tsx --loader:.ts=ts",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts",

@@ -18,6 +18,9 @@ test("health, unknown route and invalid chat input return structured errors", as
   await withServer(async (base) => {
     assert.equal((await fetch(`${base}/health`)).status, 200);
     assert.equal((await fetch(`${base}/nope`)).status, 404);
+    const wrongMethod = await fetch(`${base}/api/chat`, { method: "GET" });
+    assert.equal(wrongMethod.status, 405);
+    assert.equal((await wrongMethod.json()).code, "method_not_allowed");
 
     const malformed = await fetch(`${base}/api/chat`, { method: "POST", body: "{not json" });
     assert.equal(malformed.status, 400);
@@ -28,6 +31,15 @@ test("health, unknown route and invalid chat input return structured errors", as
       body: JSON.stringify({ question: "  " }),
     });
     assert.equal(empty.status, 422);
+    assert.equal((await empty.json()).code, "invalid_question");
+
+    const tooLong = await fetch(`${base}/api/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "x".repeat(501) }),
+    });
+    assert.equal(tooLong.status, 422);
+    assert.equal((await tooLong.json()).code, "question_too_long");
 
     const tooLarge = await fetch(`${base}/api/chat`, {
       method: "POST",

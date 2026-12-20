@@ -17,6 +17,12 @@ export async function getKnowledgeBase(now = Date.now()): Promise<KnowledgeBase>
   return kb;
 }
 
+// Every error body carries a plain message for people and a stable code
+// for clients, so the UI can branch on the code without parsing prose.
+function sendError(res: ServerResponse, status: number, code: string, error: string): void {
+  sendJson(res, status, { error, code });
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -54,13 +60,19 @@ export function createApp() {
           body = await readBody(req);
         } catch (error) {
           const tooLarge = error instanceof Error && error.message === "body-too-large";
-          return sendJson(res, tooLarge ? 413 : 400, {
-            error: tooLarge ? "Request body too large" : "Request body must be valid JSON",
-          });
+          return sendError(
+            res,
+            tooLarge ? 413 : 400,
+            tooLarge ? "body_too_large" : "invalid_json",
+            tooLarge ? "Request body too large" : "Request body must be valid JSON",
+          );
         }
         const question = (body as { question?: unknown })?.question;
         if (typeof question !== "string" || question.trim() === "") {
-          return sendJson(res, 422, { error: "Field question must be a non-empty string" });
+          return sendError(res, 422, "invalid_question", "Field question must be a non-empty string");
+        }
+        if (question.trim().length > 500) {
+          return sendError(res, 422, "question_too_long", "Field question must be 500 characters or fewer");
         }
         const kb = await getKnowledgeBase();
         return sendJson(res, 200, await answerQuestion(question, kb, llmAdapterFromEnv()));
@@ -72,14 +84,17 @@ export function createApp() {
           res.writeHead(200, { "content-type": url.pathname === "/" ? "text/html" : "text/javascript" });
           return res.end(content);
         } catch {
-          return sendJson(res, 503, { error: "UI not built. Run npm run build:ui first." });
+          return sendError(res, 503, "ui_not_built", "UI not built. Run npm run build:ui first.");
         }
       }
-      return sendJson(res, 404, { error: "Not found" });
+      if (["/health", "/api/lines", "/api/chat", "/", "/app.js"].includes(url.pathname)) {
+        return sendError(res, 405, "method_not_allowed", "Method not allowed for this route");
+      }
+      return sendError(res, 404, "not_found", "Not found");
     } catch (error) {
       // Upstream failure is a 502 with a plain message, never a guessed status.
       const message = error instanceof Error ? error.message : "Unexpected error";
-      return sendJson(res, 502, { error: message });
+      return sendError(res, 502, "upstream_unavailable", message);
     }
   });
 }

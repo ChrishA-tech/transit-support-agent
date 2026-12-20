@@ -4,7 +4,8 @@ A customer-facing support agent in TypeScript with a React chat UI. It
 answers line status questions from live Transport for London data, cites
 its source on every answer, clarifies when a question is ambiguous, and
 hands over to a human instead of guessing when a question is outside what
-the live data can answer.
+the live data can answer. The same live data is also exposed to MCP
+(Model Context Protocol) clients through a stdio server, described below.
 
 ## Live data only
 
@@ -27,13 +28,80 @@ the live data can answer.
 | `src/agent.ts` | Answer, clarify and handover policy, intent guard, grounded answer composer, optional LLM adapter |
 | `src/eval.ts` | Evaluation harness built from the live knowledge base |
 | `src/server.ts` | Node HTTP API, input validation, structured errors, serves the UI |
-| `src/ui/App.tsx` | React chat UI with live line board, loading, empty and error states |
+| `src/mcp.ts` | MCP server over stdio, hand-rolled JSON-RPC, transit tools over the same live feed |
+| `src/ui/App.tsx` | React composition root wiring state, API client and components |
+| `src/ui/api.ts` | Typed API client with runtime response validation and named errors |
+| `src/ui/components.tsx` | Typed presentational components: line board, chat thread, form |
+| `src/ui/state.ts` | Pure chat state reducer, unit tested without a DOM |
 
 The optional LLM adapter is off unless the operator sets `LLM_API_KEY` and
 `LLM_MODEL` in the environment. When on, it may only rewrite the grounded
 answer, and the rewrite is accepted only if the line name and status text
 survive verbatim. Otherwise the deterministic answer is used. No paid API
 is required to run or evaluate this project.
+
+## MCP server
+
+`npm run mcp` starts a Model Context Protocol server on stdio, speaking
+newline-delimited JSON-RPC 2.0, so an MCP client can call the transit
+tools directly. It is a hand-rolled protocol-subset implementation in
+TypeScript with no new dependencies. It is not built on the official MCP
+SDK, and it does not claim full protocol compliance. Stdout carries
+protocol messages only.
+
+Supported methods:
+
+| Method | Behaviour |
+| --- | --- |
+| `initialize` | Version negotiation across 2025-06-18, 2025-03-26 and 2024-11-05, declares the tools capability |
+| `notifications/initialized` | Accepted, no reply, completes the handshake |
+| `ping` | Empty result, answered even before initialize |
+| `tools/list` | The three tools below with JSON input schemas, no pagination |
+| `tools/call` | Runs one tool, returns text content plus structured content |
+
+Unsupported, stated plainly: resources, prompts, sampling, roots,
+elicitation, logging, completion, progress and cancellation handling,
+tool list change notifications, batch requests and the streamable HTTP
+transport. An unsupported request method returns JSON-RPC error -32601,
+an unsupported notification is ignored, and a batch request returns
+-32600. Requests other than ping and initialize before the handshake
+return -32002.
+
+Tools, all reading the same live TfL feed with source URL and retrieval
+time in every result, cached in memory for 60 seconds:
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `get_line_status` | `line` name or id | Worst current status, reason and validity window for one line |
+| `search_lines` | `query`, optional `limit` 1 to 19 | Best matching lines with statuses and retrieval scores |
+| `list_lines` | optional `mode` filter | All live lines, worst severity first |
+
+Protocol errors and tool errors are kept separate, as MCP intends. A
+malformed message, unknown method, unknown tool or invalid argument is
+a JSON-RPC error (-32700, -32600, -32601 or -32602). A well-formed call
+that cannot be answered from live data, such as an unknown or ambiguous
+line or a TfL outage, is a tool result with `isError` true and a plain
+message. No fallback or invented status is ever returned. Arguments are
+validated before any upstream fetch, unknown argument keys are rejected,
+and a single input line is capped at 65536 characters.
+
+Example session, one JSON-RPC message per line:
+
+```bash
+printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"example","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_line_status","arguments":{"line":"Bakerloo"}}}' \
+  | node src/mcp.ts
+```
+
+Verified 20 Dec 2026: the default suite passes 26 tests with 1 skipped
+(the opt-in live smoke). Run with `MCP_LIVE_SMOKE=1 npm test`, the live
+smoke fetched 19 live lines at 2026-12-20T02:57:54Z and a manual stdio
+`get_line_status` call for Bakerloo at 2026-12-20T02:57:56Z returned the
+truthful overnight status "Service Closed" with reason and validity
+window from the feed. Fixture statuses in the unit tests are labelled
+test-only and no metric comes from them.
 
 ## Verified results, 17 Dec 2026
 
@@ -62,11 +130,27 @@ npm run build:ui
 npm start
 # open http://127.0.0.1:8000
 npm test
+MCP_LIVE_SMOKE=1 npm test
+npm run mcp
 npm run eval
 curl -s -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json" -d '{"question":"Any delays on the Bakerloo line?"}'
 ```
 
 Node 22 or later.
+
+## Verified results, 20 Dec 2026
+
+Live evaluation run at 2026-12-20T13:02:31Z against 19 live lines:
+62 cases, 56 answerable, retrieval top-1 100%, grounded answers with
+citation 100%, handover accuracy 100%, answer latency p50 0 ms and
+max 4 ms excluding the live fetch, zero failures. The typed UI upgrade
+split the React app into a validated API client, typed components and a
+pure state reducer; the suite passes 26 tests with 1 skipped opt-in live
+smoke, typecheck and UI build pass, and a live server smoke returned
+health, 19 lines and a cited Victoria line answer, all retrieved
+2026-12-20T13:02:34Z. Server errors now carry stable codes alongside
+the plain message, wrong methods return 405, and over-long questions
+return 422 before any upstream fetch.
 
 ## Error handling
 
@@ -85,6 +169,11 @@ Node 22 or later.
 | React UI | Lines fetch fails | Error banner, chat still usable |
 | React UI | Chat request fails | Error bubble with retry guidance, input preserved for resend |
 | React UI | Empty input or request in flight | Send disabled, loading bubble shown |
+| MCP framing | Line is not valid JSON, batch request, oversized line | JSON-RPC -32700 or -32600, server keeps running |
+| MCP lifecycle | Tool request before initialize, initialize sent twice | JSON-RPC -32002 or -32600, ping still answered |
+| MCP dispatch | Unknown method or unknown tool | JSON-RPC -32601 or -32602 naming what is available |
+| MCP arguments | Missing, wrong type, out of range or unknown argument key | JSON-RPC -32602 before any upstream fetch |
+| MCP tool call | Unknown line, ambiguous line or TfL outage | Tool result with `isError` true, no invented status |
 
 ## Error analysis
 
@@ -110,12 +199,37 @@ Findings from live probing on 17 Dec 2026, each fixed and covered by a test:
   boost keeps the named line first; reason-only matches stay below the
   answer threshold and hand over.
 
+MCP design findings, each pinned by a test:
+
+- Protocol errors versus tool errors: returning a TfL outage as a
+  JSON-RPC error would hide it from the calling model, which only sees
+  tool results. Outages, unknown lines and ambiguous lines are therefore
+  `isError` tool results, while malformed messages and invalid arguments
+  stay JSON-RPC errors for the client to fix.
+- Reason text cross-talk applies to tools too: a disruption reason can
+  name another line, so `get_line_status` accepts exact, partial-name or
+  name-matched retrieval results only. A reason-only word match returns
+  a no-match tool error instead of the wrong line.
+- Partial names: "Waterloo" alone retrieves weakly because the feed name
+  is "Waterloo & City" and retrieval boosts full-name matches. A
+  deterministic partial-name step, where every query token must appear
+  in the line name or id, resolves it without loosening matching.
+- Cache honesty: tool results carry the retrieval time of the cached
+  fetch, up to 60 seconds old, rather than the call time. The timestamp
+  never looks fresher than the data behind it.
+- Stdio ordering: messages are handled one at a time in arrival order,
+  so a slow upstream fetch cannot reorder replies, and stdout carries
+  protocol messages only.
+
 Known limits, stated plainly: retrieval is lexical, so a question that
 describes a line without naming it, such as "the yellow line", hands over.
 The feed covers line status only, not stations, fares or refunds, and the
 agent says so through handover rather than stretching the data. Eval cases
 are generated from the same live feed the agent reads, which measures
 retrieval and policy behaviour, not open-ended language understanding.
+The MCP server is a protocol subset without the official SDK, as listed
+in its section, so clients that require resources, prompts or the HTTP
+transport will not work against it.
 
 ## Licence
 

@@ -1,61 +1,67 @@
-import { useEffect, useRef, useState } from "react";
-
-interface Line { id: string; name: string; mode: string; status: string; severity: number }
-interface Message { role: "customer" | "agent" | "error"; text: string; meta?: string }
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { ApiError, createApiClient, type LineSummary } from "./api.ts";
+import { ChatForm, ChatThread, LineBoard } from "./components.tsx";
+import { canSend, chatReducer, initialChatState } from "./state.ts";
 
 export default function App() {
-  const [lines, setLines] = useState<Line[]>([]);
+  const api = useMemo(() => createApiClient(), []);
+  const [lines, setLines] = useState<LineSummary[]>([]);
+  const [linesLoading, setLinesLoading] = useState(true);
   const [linesError, setLinesError] = useState("");
-  const [messages, setMessages] = useState<Message[]>([
-    { role: "agent", text: "Hello. Ask me about any line and I will check its live status before answering." },
-  ]);
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [retrievedAt, setRetrievedAt] = useState("");
+  const [chat, dispatch] = useReducer(chatReducer, undefined, initialChatState);
   const endRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    fetch("/api/lines")
-      .then(async (r) => {
-        if (!r.ok) throw new Error((await r.json()).error ?? `HTTP ${r.status}`);
-        return r.json();
-      })
-      .then((data) => setLines(data.lines))
-      .catch((error: Error) => setLinesError(`Live status unavailable: ${error.message}`));
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [messages]);
-
-  async function send(question: string) {
-    const trimmed = question.trim();
-    if (!trimmed || busy) return;
-    setMessages((m) => [...m, { role: "customer", text: trimmed }]);
-    setInput("");
-    setBusy(true);
+  const loadLines = useCallback(async () => {
+    setLinesLoading(true);
+    setLinesError("");
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: trimmed }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}`);
-      setMessages((m) => [
-        ...m,
-        {
-          role: "agent",
-          text: data.answer,
-          meta: `${data.action} - confidence ${data.confidence} - ${data.latencyMs} ms`,
-        },
-      ]);
+      const data = await api.fetchLines();
+      if (!mountedRef.current) return;
+      setLines(data.lines);
+      setSourceUrl(data.sourceUrl);
+      setRetrievedAt(data.retrievedAt);
     } catch (error) {
-      setMessages((m) => [
-        ...m,
-        { role: "error", text: `Sorry, something went wrong: ${(error as Error).message}. Please try again.` },
-      ]);
+      if (!mountedRef.current) return;
+      const message = error instanceof ApiError ? error.message : "unexpected error";
+      setLinesError(`Live status unavailable: ${message}`);
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setLinesLoading(false);
     }
-  }
+  }, [api]);
+
+  useEffect(() => {
+    void loadLines();
+  }, [loadLines]);
+
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), [chat.messages]);
+
+  const send = useCallback(
+    async (question: string) => {
+      const trimmed = question.trim();
+      if (trimmed === "" || chat.busy) return;
+      dispatch({ type: "send-started", question: trimmed });
+      try {
+        const reply = await api.postChat(trimmed);
+        if (!mountedRef.current) return;
+        dispatch({ type: "send-succeeded", reply });
+      } catch (error) {
+        if (!mountedRef.current) return;
+        const message = error instanceof ApiError ? error.message : "unexpected error";
+        dispatch({ type: "send-failed", message });
+      }
+    },
+    [api, chat.busy],
+  );
 
   return (
     <main>
@@ -63,46 +69,23 @@ export default function App() {
         <h1>Transit Support</h1>
         <p>Live line status, answered with sources. If I cannot ground an answer, I hand over to a human.</p>
       </header>
-      <section aria-label="Live line status">
-        {linesError && <p role="alert" className="error">{linesError}</p>}
-        {!linesError && lines.length === 0 && <p>Loading live line status...</p>}
-        <ul className="lines">
-          {lines.map((line) => (
-            <li key={line.id}>
-              <button type="button" onClick={() => send(`Is the ${line.name} line running well?`)}>
-                <span>{line.name}</span>
-                <strong data-severity={line.severity}>{line.status}</strong>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section aria-label="Chat" className="chat">
-        {messages.map((message, index) => (
-          <div key={index} className={`bubble ${message.role}`}>
-            <p>{message.text}</p>
-            {message.meta && <small>{message.meta}</small>}
-          </div>
-        ))}
-        {busy && <p className="bubble agent">Checking live status...</p>}
-        <div ref={endRef} />
-      </section>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send(input);
-        }}
-      >
-        <label htmlFor="question">Your question</label>
-        <input
-          id="question"
-          value={input}
-          maxLength={500}
-          placeholder="Any delays on the Victoria line?"
-          onChange={(event) => setInput(event.target.value)}
-        />
-        <button type="submit" disabled={busy || input.trim() === ""}>Send</button>
-      </form>
+      <LineBoard
+        lines={lines}
+        loading={linesLoading}
+        error={linesError}
+        sourceUrl={sourceUrl}
+        retrievedAt={retrievedAt}
+        onAsk={(question) => void send(question)}
+        onRetry={() => void loadLines()}
+      />
+      <ChatThread messages={chat.messages} busy={chat.busy} />
+      <div ref={endRef} />
+      <ChatForm
+        input={chat.input}
+        canSend={canSend(chat)}
+        onInputChange={(value) => dispatch({ type: "input-changed", value })}
+        onSubmit={() => void send(chat.input)}
+      />
     </main>
   );
 }
