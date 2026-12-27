@@ -195,7 +195,7 @@ missed handover 0 of 5, and unnecessary handover 0 of 59 answerable
 cases (0%). Clarify cases are excluded from both handover rates.
 Cases are generated from the live feed, so this is not a
 human-labelled held-out set and the split must be read with that
-limit. The suite passes 33 tests with 1 skipped opt-in live smoke.
+limit. The suite passes 35 unit tests, and 6 browser tests run on the live feed.
 Typecheck and UI build pass. Operations guidance lives in
 `docs/OPERATIONS.md`.
 
