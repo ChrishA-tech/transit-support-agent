@@ -4,9 +4,17 @@
 // dependency means every transition, including the error path, is unit
 // tested directly. The component layer only renders this state.
 
-import type { ChatResponse, LineSummary } from "./api.ts";
+import type { AgentAction, ChatResponse, Citation, LineSummary, RetrievedLine } from "./api.ts";
 
 export type MessageRole = "customer" | "agent" | "error";
+
+export interface Evidence {
+  action: AgentAction;
+  confidence: number;
+  modelUsed: string;
+  citations: Citation[];
+  retrieved: RetrievedLine[];
+}
 
 export interface ChatMessage {
   id: number;
@@ -14,6 +22,7 @@ export interface ChatMessage {
   text: string;
   meta?: string;
   suggestions?: string[];
+  evidence?: Evidence;
 }
 
 export type SeverityTone = "good" | "minor" | "severe" | "closed";
@@ -61,6 +70,26 @@ export type ChatAction =
 export const GREETING =
   "Hello. Ask me about any line and I will check its live status before answering.";
 
+const DECISIONS: Record<AgentAction, string> = {
+  answer: "Answered, because the live feed names the line and gives its status.",
+  clarify: "Asked for more detail, because the question does not name one line clearly.",
+  handover: "Handed over, because the live feed cannot answer this question.",
+};
+
+export function explainDecision(evidence: Evidence): string {
+  return DECISIONS[evidence.action];
+}
+
+/** Notes for the person taking over, so the customer does not have to repeat themselves. */
+export function handoverSummary(messages: ChatMessage[], at: string): string {
+  const lines = [`Handover from Transit Support, ${formatRetrievedAt(at)}`, ""];
+  for (const message of messages) {
+    if (message.id === 0 || message.role === "error") continue;
+    lines.push(`${message.role === "customer" ? "Customer" : "Assistant"}: ${message.text}`);
+  }
+  return lines.join("\n");
+}
+
 export function initialChatState(): ChatState {
   return {
     messages: [{ id: 0, role: "agent", text: GREETING }],
@@ -103,6 +132,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
             text: reply.answer,
             meta: `${reply.action} - confidence ${reply.confidence} - ${reply.latencyMs} ms`,
             suggestions: reply.suggestions,
+            evidence: {
+              action: reply.action,
+              confidence: reply.confidence,
+              modelUsed: reply.modelUsed,
+              citations: reply.citations,
+              retrieved: reply.retrieved,
+            },
           },
         ],
       };

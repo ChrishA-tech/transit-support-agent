@@ -6,7 +6,7 @@ import {
   parseChatResponse,
   parseLinesResponse,
 } from "../src/ui/api.ts";
-import { canSend, chatReducer, initialChatState } from "../src/ui/state.ts";
+import { canSend, chatReducer, explainDecision, handoverSummary, initialChatState } from "../src/ui/state.ts";
 
 // Test-only fixtures. No metric or status claim comes from these values.
 const linesBody = {
@@ -38,15 +38,15 @@ test("parseChatResponse validates action, confidence and latency", () => {
     action: "answer",
     confidence: 0.9,
     latencyMs: 3,
-    modelUsed: "deterministic",
+    modelUsed: "deterministic", citations: [], retrieved: [],
   });
   assert.equal(ok.action, "answer");
   assert.throws(
-    () => parseChatResponse({ answer: "x", action: "guess", confidence: 0.5, latencyMs: 1, modelUsed: "m" }),
+    () => parseChatResponse({ answer: "x", action: "guess", confidence: 0.5, latencyMs: 1, modelUsed: "m", citations: [], retrieved: [] }),
     ApiError,
   );
   assert.throws(
-    () => parseChatResponse({ answer: "x", action: "answer", confidence: 2, latencyMs: 1, modelUsed: "m" }),
+    () => parseChatResponse({ answer: "x", action: "answer", confidence: 2, latencyMs: 1, modelUsed: "m", citations: [], retrieved: [] }),
     ApiError,
   );
 });
@@ -88,7 +88,7 @@ test("api client trims the question and rejects empty or over-long input before 
         action: "clarify",
         confidence: 0,
         latencyMs: 1,
-        modelUsed: "deterministic",
+        modelUsed: "deterministic", citations: [], retrieved: [],
       });
     },
   });
@@ -115,7 +115,7 @@ test("chat reducer covers send, success, failure and double-send guard", () => {
 
   state = chatReducer(state, {
     type: "send-succeeded",
-    reply: { answer: "Good Service", action: "answer", confidence: 0.9, latencyMs: 2, modelUsed: "deterministic", suggestions: [] },
+    reply: { answer: "Good Service", action: "answer", confidence: 0.9, latencyMs: 2, modelUsed: "deterministic", citations: [], retrieved: [], suggestions: [] },
   });
   assert.equal(state.busy, false);
   assert.equal(state.messages.at(-1)?.role, "agent");
@@ -129,4 +129,31 @@ test("chat reducer covers send, success, failure and double-send guard", () => {
 
   const ids = state.messages.map((message) => message.id);
   assert.equal(new Set(ids).size, ids.length);
+});
+
+test("answers need well-formed evidence with an https source", () => {
+  const citation = { lineId: "victoria", lineName: "Victoria", status: "Good Service", sourceUrl: "https://example.invalid/", retrievedAt: "2026-12-20T00:00:00Z" };
+  const reply = { answer: "ok", action: "answer", confidence: 0.9, latencyMs: 1, modelUsed: "deterministic", citations: [citation], retrieved: [{ lineId: "victoria", score: 9 }] };
+  assert.equal(parseChatResponse(reply).citations[0].status, "Good Service");
+  const bad = [
+    { ...reply, citations: undefined },
+    { ...reply, citations: [] },
+    { ...reply, citations: [{ ...citation, sourceUrl: "javascript:alert(1)" }] },
+    { ...reply, retrieved: [{ lineId: "victoria" }] },
+  ];
+  for (const body of bad) assert.throws(() => parseChatResponse(body), ApiError);
+});
+
+test("a handover explains itself and carries the conversation", () => {
+  const asked = chatReducer(initialChatState(), { type: "send-started", question: "Can I get a refund?" });
+  const done = chatReducer(asked, {
+    type: "send-succeeded",
+    reply: { answer: "A person will help.", action: "handover", confidence: 0, latencyMs: 1, modelUsed: "deterministic", suggestions: [], citations: [], retrieved: [] },
+  });
+  const evidence = done.messages.at(-1)?.evidence;
+  assert.ok(evidence && /cannot answer/.test(explainDecision(evidence)));
+  const summary = handoverSummary(done.messages, "2026-12-20T12:00:00Z");
+  assert.match(summary, /12:00 London time/);
+  assert.match(summary, /Customer: Can I get a refund\?\nAssistant: A person will help\./);
+  assert.doesNotMatch(summary, /Hello\. Ask me/);
 });

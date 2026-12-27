@@ -23,6 +23,19 @@ export interface LinesResponse {
 
 export type AgentAction = "answer" | "handover" | "clarify";
 
+export interface Citation {
+  lineId: string;
+  lineName: string;
+  status: string;
+  sourceUrl: string;
+  retrievedAt: string;
+}
+
+export interface RetrievedLine {
+  lineId: string;
+  score: number;
+}
+
 export interface ChatResponse {
   answer: string;
   action: AgentAction;
@@ -30,6 +43,8 @@ export interface ChatResponse {
   latencyMs: number;
   modelUsed: string;
   suggestions: string[];
+  citations: Citation[];
+  retrieved: RetrievedLine[];
 }
 
 export type ApiErrorCode =
@@ -87,9 +102,28 @@ export function parseLinesResponse(value: unknown): LinesResponse {
   return { sourceUrl, retrievedAt, lines: lines.map(parseLineSummary) };
 }
 
+function parseCitation(value: unknown): Citation {
+  if (!isRecord(value)) throw new ApiError("invalid-shape", "Citation is not an object");
+  const { lineId, lineName, status, sourceUrl, retrievedAt } = value;
+  if (
+    typeof lineId !== "string" || typeof lineName !== "string" || typeof status !== "string" ||
+    typeof sourceUrl !== "string" || !sourceUrl.startsWith("https://") || typeof retrievedAt !== "string"
+  ) {
+    throw new ApiError("invalid-shape", "Citation is missing its line, status, https source or time");
+  }
+  return { lineId, lineName, status, sourceUrl, retrievedAt };
+}
+
+function parseRetrieved(value: unknown): RetrievedLine {
+  if (!isRecord(value) || typeof value.lineId !== "string" || !isFiniteNumber(value.score)) {
+    throw new ApiError("invalid-shape", "Retrieved line is missing its id or score");
+  }
+  return { lineId: value.lineId, score: value.score };
+}
+
 export function parseChatResponse(value: unknown): ChatResponse {
   if (!isRecord(value)) throw new ApiError("invalid-shape", "Chat response is not an object");
-  const { answer, action, confidence, latencyMs, modelUsed, suggestions } = value;
+  const { answer, action, confidence, latencyMs, modelUsed, suggestions, citations, retrieved } = value;
   if (
     typeof answer !== "string" || answer === "" ||
     (action !== "answer" && action !== "handover" && action !== "clarify") ||
@@ -102,7 +136,18 @@ export function parseChatResponse(value: unknown): ChatResponse {
   if (suggestions !== undefined && (!Array.isArray(suggestions) || suggestions.some((x) => typeof x !== "string"))) {
     throw new ApiError("invalid-shape", "Chat suggestions must be strings");
   }
-  return { answer, action, confidence, latencyMs, modelUsed, suggestions: (suggestions as string[] | undefined) ?? [] };
+  if (!Array.isArray(citations) || !Array.isArray(retrieved)) {
+    throw new ApiError("invalid-shape", "Chat response is missing its citations or retrieved lines");
+  }
+  if (action === "answer" && citations.length === 0 && retrieved.length > 0) {
+    throw new ApiError("invalid-shape", "An answer about named lines arrived without a citation");
+  }
+  return {
+    answer, action, confidence, latencyMs, modelUsed,
+    suggestions: (suggestions as string[] | undefined) ?? [],
+    citations: citations.map(parseCitation),
+    retrieved: retrieved.map(parseRetrieved),
+  };
 }
 
 async function requestJson(

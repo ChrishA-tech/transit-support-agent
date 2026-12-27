@@ -2,7 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import type { LineSummary } from "./api.ts";
-import { filterLines, formatRetrievedAt, severityTone, summariseLines, type ChatMessage } from "./state.ts";
+import {
+  explainDecision, filterLines, formatRetrievedAt, handoverSummary, severityTone, summariseLines,
+  type ChatMessage, type Evidence,
+} from "./state.ts";
 
 export interface LineBoardProps {
   lines: LineSummary[];
@@ -68,11 +71,67 @@ export function LineBoard({ lines, loading, error, sourceUrl, retrievedAt, onAsk
   );
 }
 
+export function EvidencePanel({ evidence }: { evidence: Evidence }) {
+  const best = Math.max(...evidence.retrieved.map((r) => r.score), 0);
+  return (
+    <details className="evidence">
+      <summary>How this was checked</summary>
+      <p>{explainDecision(evidence)}</p>
+      {evidence.citations.length > 0 && (
+        <ul aria-label="Statuses quoted">
+          {evidence.citations.map((c) => (
+            <li key={c.lineId}>
+              {c.lineName}: <strong>{c.status}</strong>,{" "}
+              <a href={c.sourceUrl} target="_blank" rel="noreferrer">live feed</a> at {formatRetrievedAt(c.retrievedAt)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {best > 0 && (
+        <ul className="scores" aria-label="Lines considered">
+          {evidence.retrieved.map((r) => (
+            <li key={r.lineId}>
+              <span>{r.lineId}</span>
+              <span className="bar" aria-hidden="true"><i style={{ width: `${(100 * r.score) / best}%` }} /></span>
+              <span>{r.score.toFixed(1)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>{evidence.modelUsed === "deterministic" ? "Written by fixed rules, with no language model." : `Reworded by ${evidence.modelUsed}; the status was checked word for word.`}</p>
+    </details>
+  );
+}
+
+export function HandoverPanel({ messages }: { messages: ChatMessage[] }) {
+  const [createdAt] = useState(() => new Date().toISOString());
+  const [copied, setCopied] = useState("");
+  const text = handoverSummary(messages, createdAt);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied("Copied");
+    } catch {
+      setCopied("Copying is blocked in this browser. Select the text instead.");
+    }
+  }
+  return (
+    <div className="handover">
+      <label>
+        Summary for the person taking over
+        <textarea readOnly rows={5} value={text} />
+      </label>
+      <button type="button" onClick={() => void copy()}>Copy summary</button> <span role="status">{copied}</span>
+    </div>
+  );
+}
+
 export function MessageBubble({ message, onAsk }: { message: ChatMessage; onAsk?: (q: string) => void }) {
   return (
     <div className={`bubble ${message.role}`}>
       <p>{message.text}</p>
       {message.meta !== undefined && <small>{message.meta}</small>}
+      {message.evidence && <EvidencePanel evidence={message.evidence} />}
       {message.suggestions && message.suggestions.length > 0 && onAsk && (
         <div className="suggestions">
           {message.suggestions.map((suggestion) => (
@@ -86,10 +145,13 @@ export function MessageBubble({ message, onAsk }: { message: ChatMessage; onAsk?
 
 export function ChatThread({ messages, busy, onAsk }: { messages: ChatMessage[]; busy: boolean; onAsk?: (q: string) => void }) {
   return (
-    <section aria-label="Chat" className="chat" aria-live="polite" aria-busy={busy}>
+    <section aria-label="Chat" className="chat" aria-live="polite" aria-busy={busy} tabIndex={0}>
       {messages.map((message) => (
         <MessageBubble key={message.id} message={message} onAsk={onAsk} />
       ))}
+      {!busy && messages.at(-1)?.evidence?.action === "handover" && (
+        <HandoverPanel key={messages.length} messages={messages} />
+      )}
       {busy && <p className="bubble agent typing">Checking live status...</p>}
     </section>
   );

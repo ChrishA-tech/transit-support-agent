@@ -1,6 +1,6 @@
 {
   "name": "transit-support-agent",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Customer-facing transit support agent with deterministic retrieval over live TfL line status, a React chat UI and an evaluation harness.",
@@ -12,13 +12,16 @@
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "eval": "node src/eval.ts",
     "check": "npm run typecheck && npm test && npm run build:ui",
-    "coverage": "node --experimental-strip-types --experimental-test-coverage --test test/*.test.ts"
+    "coverage": "node --experimental-strip-types --experimental-test-coverage --test test/*.test.ts",
+    "e2e": "npm run build:ui && playwright test"
   },
   "dependencies": {
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
