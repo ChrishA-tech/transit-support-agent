@@ -40,7 +40,7 @@ and structured request logs that never store question text.
 - **Handover summary.** When a question goes to a person, the page writes up the conversation so the customer does not have to repeat it.
 - **Checked data only.** The page rejects any reply about named lines that arrives without a citation or with a source that is not https.
 
-Six browser tests run in Chromium against the live TfL feed on every push: the quoted status matches the board, out-of-scope questions are handed over, a failed load can be retried, light and dark mode have no accessibility violations that axe-core can detect (WCAG 2.2 AA rules), and the page works on a 360 px phone from the keyboard. The first run found unreadable status colours in dark mode, now fixed. Automated tools find only part of accessibility problems.
+Six browser tests run in Chromium against the live TfL feed on every push: the quoted status matches the board, out-of-scope questions are handed over, a failed load can be retried, light and dark mode have no accessibility violations that axe-core can detect (WCAG 2.2 AA rules), and the page works on a 360 px phone from the keyboard. The first run found a status colour with too little contrast in dark mode, now fixed. Automated tools find only part of accessibility problems.
 
 ```bash
 npm run e2e                # small test-only feed
