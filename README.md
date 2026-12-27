@@ -131,7 +131,11 @@ truthful overnight status "Service Closed" with reason and validity
 window from the feed. Fixture statuses in the unit tests are labelled
 test-only and no metric comes from them.
 
-## Verified results, 17 Dec 2026
+## Which numbers are current
+
+The current evaluation has **65 cases** (59 answerable, 5 out of scope, 1 too short), from the evening run on 20 Dec 2026. The runs on 17 Dec and earlier on 20 Dec had 62 cases (56 answerable); the later upgrade added three answerable ones. Older results are kept below as history.
+
+## Earlier results, 17 Dec 2026 (62 cases)
 
 Live evaluation run at 2026-12-17T18:54:30Z against 19 live lines:
 
@@ -167,7 +171,7 @@ curl -s -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/jso
 
 Node 22 or later.
 
-## Verified results, 20 Dec 2026
+## Earlier results, 20 Dec 2026 (62 cases)
 
 Live evaluation run at 2026-12-20T13:02:31Z against 19 live lines:
 62 cases, 56 answerable, retrieval top-1 100%, grounded answers with
@@ -182,7 +186,7 @@ health, 19 lines and a cited Victoria line answer, all retrieved
 the plain message, wrong methods return 405, and over-long questions
 return 422 before any upstream fetch.
 
-## Verified results, 20 Dec 2026 evening upgrade
+## Current results, 20 Dec 2026 evening (65 cases)
 
 Live evaluation run at 2026-12-20T22:26:01Z against 19 live lines:
 65 cases, 59 answerable, retrieval top-1 100%, grounded answers with
