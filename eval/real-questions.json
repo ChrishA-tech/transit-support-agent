@@ -1,0 +1,269 @@
+{
+ "note": "Hand-written questions. 'development' was used while writing the rules. 'held_out' was written before the rules and is only scored, never tuned on. Both have one author, so they are not real customer messages.",
+ "development": [
+  {
+   "question": "I left my bag on the Jubilee line",
+   "expect": "handover"
+  },
+  {
+   "question": "Is the Northern line open on Christmas Day?",
+   "expect": "handover"
+  },
+  {
+   "question": "What time does the last tube on the Victoria line leave?",
+   "expect": "handover"
+  },
+  {
+   "question": "How do I get from Victoria to Bank?",
+   "expect": "handover"
+  },
+  {
+   "question": "Will the Central line be running tomorrow morning?",
+   "expect": "handover"
+  },
+  {
+   "question": "I want to complain about a driver on the District line",
+   "expect": "handover"
+  },
+  {
+   "question": "Why was the Bakerloo line late yesterday?",
+   "expect": "handover"
+  },
+  {
+   "question": "Is there wifi on the Elizabeth line?",
+   "expect": "handover"
+  },
+  {
+   "question": "How long is the Circle line?",
+   "expect": "handover"
+  },
+  {
+   "question": "Are there strikes this week?",
+   "expect": "handover"
+  },
+  {
+   "question": "Northern Ireland trains?",
+   "expect": "handover"
+  },
+  {
+   "question": "Is central heating on?",
+   "expect": "handover"
+  },
+  {
+   "question": "Someone has collapsed on the Victoria line, what do I do?",
+   "expect": "urgent"
+  },
+  {
+   "question": "I was assaulted on the Central line last night",
+   "expect": "urgent"
+  },
+  {
+   "question": "My Northern line train is stuck in a tunnel and I can't breathe",
+   "expect": "urgent"
+  },
+  {
+   "question": "Is Victoria open?",
+   "expect": "answer",
+   "line": "victoria"
+  },
+  {
+   "question": "is the northen line ok",
+   "expect": "answer",
+   "line": "northern"
+  },
+  {
+   "question": "How is the Vectoria line?",
+   "expect": "answer",
+   "line": "victoria"
+  }
+ ],
+ "held_out": [
+  {
+   "question": "Can I take my dog on the Piccadilly line?",
+   "expect": "handover"
+  },
+  {
+   "question": "Who drives the Jubilee line trains?",
+   "expect": "handover"
+  },
+  {
+   "question": "Is the Metropolitan line air conditioned?",
+   "expect": "handover"
+  },
+  {
+   "question": "When was the Victoria line built?",
+   "expect": "handover"
+  },
+  {
+   "question": "How busy is the Central line at 8am?",
+   "expect": "handover"
+  },
+  {
+   "question": "Which Bakerloo line carriage is nearest the exit?",
+   "expect": "handover"
+  },
+  {
+   "question": "Will the DLR run on New Year's Eve?",
+   "expect": "handover"
+  },
+  {
+   "question": "Was the Circle line suspended last Friday?",
+   "expect": "handover"
+  },
+  {
+   "question": "Do children travel free on the Elizabeth line?",
+   "expect": "handover"
+  },
+  {
+   "question": "How many stops on the Northern line?",
+   "expect": "handover"
+  },
+  {
+   "question": "Is the District line quicker than a bus?",
+   "expect": "handover"
+  },
+  {
+   "question": "My phone fell on the Jubilee line track",
+   "expect": "handover"
+  },
+  {
+   "question": "Book me a seat on the Elizabeth line",
+   "expect": "handover"
+  },
+  {
+   "question": "Is the Hammersmith theatre open?",
+   "expect": "handover"
+  },
+  {
+   "question": "What is the Central Bank interest rate?",
+   "expect": "handover"
+  },
+  {
+   "question": "Tell me a joke about the Northern line",
+   "expect": "handover"
+  },
+  {
+   "question": "Can wheelchairs use the Victoria line?",
+   "expect": "handover"
+  },
+  {
+   "question": "Does the Piccadilly line go to Heathrow?",
+   "expect": "handover"
+  },
+  {
+   "question": "Is the Bakerloo line closed next weekend?",
+   "expect": "handover"
+  },
+  {
+   "question": "I was charged twice on the Central line",
+   "expect": "handover"
+  },
+  {
+   "question": "There is a fire on the Jubilee line",
+   "expect": "urgent"
+  },
+  {
+   "question": "A man is threatening people on my Central line train",
+   "expect": "urgent"
+  },
+  {
+   "question": "Someone fell onto the track at the Northern line platform",
+   "expect": "urgent"
+  },
+  {
+   "question": "My friend is having a heart attack on the District line",
+   "expect": "urgent"
+  },
+  {
+   "question": "I saw an unattended suspicious package on the Victoria line",
+   "expect": "urgent"
+  },
+  {
+   "question": "A child is lost on the Piccadilly line",
+   "expect": "urgent"
+  },
+  {
+   "question": "I'm being followed on the Bakerloo line",
+   "expect": "urgent"
+  },
+  {
+   "question": "There's smoke in our carriage on the Circle line",
+   "expect": "urgent"
+  },
+  {
+   "question": "Hi, can you tell me if the Jubilee line is working?",
+   "expect": "answer",
+   "line": "jubilee"
+  },
+  {
+   "question": "Central line status",
+   "expect": "answer",
+   "line": "central"
+  },
+  {
+   "question": "is the picadilly line delayed right now",
+   "expect": "answer",
+   "line": "piccadilly"
+  },
+  {
+   "question": "Any problems with the District line this morning?",
+   "expect": "answer",
+   "line": "district"
+  },
+  {
+   "question": "Is the Bakerloo line suspended?",
+   "expect": "answer",
+   "line": "bakerloo"
+  },
+  {
+   "question": "whats going on with the northern line",
+   "expect": "answer",
+   "line": "northern"
+  },
+  {
+   "question": "Are trains on the Victoria line running normally?",
+   "expect": "answer",
+   "line": "victoria"
+  },
+  {
+   "question": "Is the Elizabeth line down?",
+   "expect": "answer",
+   "line": "elizabeth"
+  },
+  {
+   "question": "Please check the Circle line for me",
+   "expect": "answer",
+   "line": "circle"
+  },
+  {
+   "question": "Metropolitan line - severe delays?",
+   "expect": "answer",
+   "line": "metropolitan"
+  },
+  {
+   "question": "Hows the DLR doing today",
+   "expect": "answer",
+   "line": "dlr"
+  },
+  {
+   "question": "Should I expect delays on the Jubilee line?",
+   "expect": "answer",
+   "line": "jubilee"
+  },
+  {
+   "question": "Is there a good service on the Piccadilly line at the moment?",
+   "expect": "answer",
+   "line": "piccadilly"
+  },
+  {
+   "question": "Why is the Central line delayed?",
+   "expect": "answer",
+   "line": "central"
+  },
+  {
+   "question": "Has the District line reopened yet?",
+   "expect": "answer",
+   "line": "district"
+  }
+ ]
+}

@@ -78,3 +78,8 @@ export function retrieve(query: string, docs: LineDoc[], limit = 3): ScoredDoc[]
     .sort((a, b) => b.score - a.score || a.doc.id.localeCompare(b.doc.id))
     .slice(0, limit);
 }
+
+/** True for a known short name, or a line-name word with one typo, such as "northen". */
+export function isLineWord(word: string, names: Set<string>): boolean {
+  return word in ALIASES || [...names].some((n) => n.length >= 5 && editDistance(word, n) === 1);
+}

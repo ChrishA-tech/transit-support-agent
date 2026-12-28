@@ -131,6 +131,20 @@ truthful overnight status "Service Closed" with reason and validity
 window from the feed. Fixture statuses in the unit tests are labelled
 test-only and no metric comes from them.
 
+## Safety fix, 28 Dec 2026
+
+Until this date the agent checked for a few blocked words and answered everything else. Any question that named a line got that line's status, so "Someone has collapsed on the Victoria line" was answered with "Good Service". The 65 generated cases missed it because they are all built from templates.
+
+- **Emergencies come first.** Words about injury, violence, fire or people on the track get a message to call 999, with no line status, and go to a person.
+- **Only known questions are answered.** Every word must be a line name or part of asking how a line is running now. Anything else goes to a person.
+
+| Hand-written questions | For a person | Emergency | Answerable |
+| --- | --- | --- | --- |
+| Used while writing the rules | 12 of 12 | 3 of 3 | 3 of 3 |
+| Held out, scored once | 20 of 20 | 8 of 8 | 15 of 15 |
+
+CI fails if any question meant for a person is given a line status (`npm run eval:real`). **Limits:** one person wrote both the rules and [the questions](eval/real-questions.json), so real customers will find gaps. The emergency list is keywords, not understanding. The cost of this design is that unusual wording is sometimes handed over when it could have been answered.
+
 ## Which numbers are current
 
 The current evaluation has **65 cases** (59 answerable, 5 out of scope, 1 too short), from the evening run on 20 Dec 2026. The runs on 17 Dec and earlier on 20 Dec had 62 cases (56 answerable); the later upgrade added three answerable ones. Older results are kept below as history.
@@ -199,7 +213,7 @@ missed handover 0 of 5, and unnecessary handover 0 of 59 answerable
 cases (0%). Clarify cases are excluded from both handover rates.
 Cases are generated from the live feed, so this is not a
 human-labelled held-out set and the split must be read with that
-limit. The suite passes 35 unit tests, and 6 browser tests run on the live feed.
+limit. The suite passed 35 unit tests that evening, and 38 now; 6 browser tests run on the live feed.
 Typecheck and UI build pass. Operations guidance lives in
 `docs/OPERATIONS.md`.
 
@@ -213,7 +227,8 @@ Typecheck and UI build pass. Operations guidance lives in
 | Retrieval | No matching line | Handover reply, no citation invented |
 | Retrieval | Two or three lines named | Each line answered grounded, in question order, one citation per line |
 | Agent | Network overview, no line named | Disrupted count and worst-first list from the live feed, cited |
-| Agent | Out-of-scope intent such as refunds or stations | Handover, even if a word matches a line name |
+| Agent | Someone may be in danger | Told to call 999 and handed over, no line status shown |
+| Agent | Any word outside line-status questions | Handover, even if a line is named |
 | Agent | Empty, non-string or over 500 characters | Clarify reply, no retrieval attempted |
 | LLM adapter | Error, timeout or ungrounded rewrite | Deterministic grounded answer used instead |
 | API | Malformed JSON, empty question, oversized body | 400, 422 and 413 with structured error JSON |

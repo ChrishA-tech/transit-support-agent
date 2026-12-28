@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { scoreRealQuestions } from "../src/real-questions.ts";
 import { answerQuestion } from "../src/agent.ts";
 import { buildCases, runEval } from "../src/eval.ts";
 import { retrieve, tokenise } from "../src/retrieval.ts";
@@ -105,4 +106,26 @@ test("eval cases are built from the knowledge base and score the agent", async (
 test("intent guard hands over station and ticket questions that match a line name", async () => {
   assert.equal((await answerQuestion("Is Victoria station open?", kb)).action, "handover");
   assert.equal((await answerQuestion("Can I get a ticket refund for Bakerloo?", kb)).action, "handover");
+});
+
+test("a person in danger is told to call 999 and never shown a line status", async () => {
+  for (const question of ["Someone has collapsed on the Victoria line", "I feel unwell on the Bakerloo line"]) {
+    const reply = await answerQuestion(question, kb);
+    assert.equal(reply.action, "handover");
+    assert.match(reply.answer, /999/);
+    assert.equal(reply.citations.length, 0);
+    assert.doesNotMatch(reply.answer, /Good Service|Severe Delays/);
+  }
+});
+
+test("naming a line is not enough to get its status", async () => {
+  for (const question of ["I left my bag on the Victoria line", "Will the Victoria line run tomorrow?", "Who drives the Bakerloo line?"]) {
+    assert.equal((await answerQuestion(question, kb)).action, "handover", question);
+  }
+});
+
+test("no hand-written question for a person is answered with a status", async () => {
+  for (const split of ["development", "held_out"] as const) {
+    assert.equal((await scoreRealQuestions(kb, split)).status_given_when_a_person_was_needed, 0);
+  }
 });

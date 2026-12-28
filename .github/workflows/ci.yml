@@ -34,3 +34,4 @@ jobs:
         env:
           E2E_LIVE: "1"
       - run: npm run eval
+      - run: npm run eval:real
